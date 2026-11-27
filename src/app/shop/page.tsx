@@ -1,9 +1,19 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
 import Footer from "@/components/Footer";
 import FadeIn from "@/components/FadeIn";
-import { sanityClient, urlFor } from "@/lib/sanity";
+import ShopCard from "@/components/ShopCard";
+import ProductCard from "@/components/ProductCard";
+import { urlFor } from "@/lib/sanity";
+import type { SanityImageSource } from "@sanity/image-url";
+import {
+  CATEGORIES,
+  getCategorySettings,
+  getShopProducts,
+  isSoldOut,
+  type CategorySettings,
+  type ShopProduct,
+} from "@/lib/shop";
 
 export const metadata: Metadata = {
   title: "Shop",
@@ -13,41 +23,115 @@ export const metadata: Metadata = {
 
 export const revalidate = 60;
 
-const NEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+type Entry =
+  | { kind: "product"; product: ShopProduct }
+  | { kind: "category"; slug: string; products: ShopProduct[] }
+  | { kind: "comingSoon"; slug: string };
 
-type ShopProduct = {
-  _id: string;
-  title: string;
-  price: number;
-  photos?: { asset: { _ref: string } }[];
-  quantity_available: number;
-  status: string;
-  posted_at?: string;
-  _createdAt: string;
-};
+// Products arrive newest first. Each category becomes one tile, placed where
+// its newest item would have appeared; uncategorized items show on their own.
+// "Coming soon" categories go last and hide any items already in them.
+function buildEntries(
+  products: ShopProduct[],
+  settings: Record<string, CategorySettings>
+): Entry[] {
+  const entries: Entry[] = [];
+  const categoryEntries = new Map<string, Extract<Entry, { kind: "category" }>>();
+  const comingSoon = Object.keys(CATEGORIES).filter((slug) => settings[slug]?.comingSoon);
 
-async function getProducts(): Promise<ShopProduct[]> {
-  return sanityClient.fetch(
-    `*[_type == "product" && status in ["live", "sold_out"]] | order(coalesce(posted_at, _createdAt) desc) {
-      _id, title, price, photos, quantity_available, status, posted_at, _createdAt
-    }`
+  for (const product of products) {
+    const slug = product.category;
+    if (slug && comingSoon.includes(slug)) continue;
+    if (slug && CATEGORIES[slug]) {
+      const existing = categoryEntries.get(slug);
+      if (existing) {
+        existing.products.push(product);
+      } else {
+        const entry = { kind: "category" as const, slug, products: [product] };
+        categoryEntries.set(slug, entry);
+        entries.push(entry);
+      }
+    } else {
+      entries.push({ kind: "product", product });
+    }
+  }
+
+  for (const slug of comingSoon) entries.push({ kind: "comingSoon", slug });
+
+  return entries;
+}
+
+function ComingSoonCard({ slug, cover }: { slug: string; cover?: SanityImageSource }) {
+  return (
+    <div className="flex flex-col gap-4" aria-label={`${CATEGORIES[slug]}, coming soon`}>
+      <div
+        className="relative w-full overflow-hidden"
+        style={{ aspectRatio: "4/5", backgroundColor: "#e8d9be" }}
+      >
+        {cover && (
+          <Image
+            src={urlFor(cover).width(900).height(1125).fit("crop").url()}
+            alt=""
+            fill
+            className="object-cover grayscale opacity-60"
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+          />
+        )}
+        <div
+          className="absolute inset-0 flex items-center justify-center"
+          style={{ backgroundColor: "rgba(0, 0, 0, 0.55)" }}
+        >
+          <span className="text-white text-sm md:text-base font-bold tracking-[0.3em] uppercase">
+            Coming soon
+          </span>
+        </div>
+      </div>
+      <h2 className="font-serif text-2xl leading-tight" style={{ color: "#1a0a0e" }}>
+        {CATEGORIES[slug]}
+      </h2>
+    </div>
   );
 }
 
-function isNew(product: ShopProduct) {
-  const stamp = product.posted_at ?? product._createdAt;
-  return Date.now() - new Date(stamp).getTime() < NEW_WINDOW_MS;
+function CategoryCard({
+  slug,
+  products,
+  coverOverride,
+}: {
+  slug: string;
+  products: ShopProduct[];
+  coverOverride?: SanityImageSource;
+}) {
+  const cover =
+    coverOverride ??
+    products.find((p) => !isSoldOut(p))?.photos?.[0] ??
+    products[0].photos?.[0];
+  const allSoldOut = products.every(isSoldOut);
+  const name = CATEGORIES[slug];
+
+  return (
+    <ShopCard
+      href={`/shop/category/${slug}`}
+      imageSrc={cover ? urlFor(cover).width(900).height(1125).fit("crop").url() : null}
+      title={name}
+      subtitle={`${products.length} ${products.length === 1 ? "style" : "styles"}`}
+      badge={allSoldOut ? "Sold out" : null}
+      soldOut={allSoldOut}
+      cta={`Shop ${name}`}
+    />
+  );
 }
 
 export default async function Shop() {
-  const products = await getProducts();
+  const [products, settings] = await Promise.all([getShopProducts(), getCategorySettings()]);
+  const entries = buildEntries(products, settings);
 
   return (
     <main className="flex flex-col" style={{ backgroundColor: "#f6e6c9" }}>
       <FadeIn>
-        <section className="px-6 md:px-14 pt-14 pb-20 md:pt-20 md:pb-28 mt-[100px] md:mt-[130px]">
+        <section className="px-6 md:px-14 pt-6 pb-20 md:pt-8 md:pb-28 mt-[100px] md:mt-[130px]">
           <div className="max-w-6xl mx-auto">
-            <div className="flex flex-col gap-3 mb-12 md:mb-16 max-w-xl">
+            <div className="flex flex-col items-center text-center gap-3 mb-6 md:mb-8 max-w-xl mx-auto">
               <h1
                 className="font-serif text-4xl md:text-5xl leading-tight"
                 style={{ color: "#1a0a0e" }}
@@ -55,81 +139,35 @@ export default async function Shop() {
                 Shop
               </h1>
               <p className="font-serif text-base leading-relaxed" style={{ color: "#3a2010" }}>
-                Pickup only at 428 Court Street. No shipping. When it&apos;s gone, it&apos;s gone.
+                Pick-up only at 428 Court Street (for now).
               </p>
             </div>
 
-            {products.length === 0 ? (
+            {entries.length === 0 ? (
               <p className="font-serif text-lg" style={{ color: "#3a2010" }}>
                 Nothing on the shelf just now. Check back soon.
               </p>
             ) : (
               <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-14">
-                {products.map((product) => {
-                  const soldOut =
-                    product.status === "sold_out" || product.quantity_available <= 0;
-                  const photo = product.photos?.[0];
-                  const src = photo
-                    ? urlFor(photo).width(900).height(1125).fit("crop").url()
-                    : null;
-                  const badge = soldOut
-                    ? "Sold out"
-                    : product.quantity_available === 1
-                      ? "Last one"
-                      : isNew(product)
-                        ? "New"
-                        : null;
-
-                  return (
-                    <li key={product._id}>
-                      <Link href={`/shop/${product._id}`} className="group flex flex-col gap-4">
-                        <div className="relative w-full overflow-hidden" style={{ aspectRatio: "4/5" }}>
-                          {src ? (
-                            <Image
-                              src={src}
-                              alt={product.title}
-                              fill
-                              className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                            />
-                          ) : (
-                            <div className="w-full h-full" style={{ backgroundColor: "#e8d9be" }} />
-                          )}
-                          {badge && (
-                            <span
-                              className="absolute top-3 left-3 text-[10px] font-bold tracking-[0.2em] uppercase px-2.5 py-1.5"
-                              style={{
-                                backgroundColor: soldOut ? "#1a0a0e" : "#971B2E",
-                                color: "#fff",
-                              }}
-                            >
-                              {badge}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <h2
-                            className="font-serif text-2xl leading-tight group-hover:opacity-70 transition-opacity"
-                            style={{ color: "#1a0a0e" }}
-                          >
-                            {product.title}
-                          </h2>
-                          <p className="font-serif text-lg" style={{ color: "#971B2E" }}>
-                            ${product.price.toLocaleString()}
-                          </p>
-                        </div>
-                        <span
-                          className="inline-flex w-fit text-xs font-bold tracking-widest uppercase px-5 py-3 text-white"
-                          style={{
-                            backgroundColor: soldOut ? "#c4a882" : "#971B2E",
-                          }}
-                        >
-                          {soldOut ? "Sold out" : "Reserve & Pay"}
-                        </span>
-                      </Link>
+                {entries.map((entry) =>
+                  entry.kind === "comingSoon" ? (
+                    <li key={`soon-${entry.slug}`}>
+                      <ComingSoonCard slug={entry.slug} cover={settings[entry.slug]?.cover} />
                     </li>
-                  );
-                })}
+                  ) : entry.kind === "category" ? (
+                    <li key={`category-${entry.slug}`}>
+                      <CategoryCard
+                        slug={entry.slug}
+                        products={entry.products}
+                        coverOverride={settings[entry.slug]?.cover}
+                      />
+                    </li>
+                  ) : (
+                    <li key={entry.product._id}>
+                      <ProductCard product={entry.product} />
+                    </li>
+                  )
+                )}
               </ul>
             )}
           </div>

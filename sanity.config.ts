@@ -2,6 +2,7 @@ import { defineConfig } from "sanity";
 import { structureTool } from "sanity/structure";
 import product from "./sanity/schemas/product";
 import order from "./sanity/schemas/order";
+import shopCategory from "./sanity/schemas/shopCategory";
 
 export default defineConfig({
   name: "yesterdays-news",
@@ -11,6 +12,6 @@ export default defineConfig({
   basePath: "/studio",
   plugins: [structureTool()],
   schema: {
-    types: [product, order],
+    types: [product, shopCategory, order],
   },
 });

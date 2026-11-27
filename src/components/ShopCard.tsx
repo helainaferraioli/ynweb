@@ -1,0 +1,57 @@
+import Image from "next/image";
+import Link from "next/link";
+
+type ShopCardProps = {
+  href: string;
+  imageSrc: string | null;
+  title: string;
+  subtitle: string;
+  badge?: string | null;
+  soldOut?: boolean;
+  cta: string;
+};
+
+export default function ShopCard({ href, imageSrc, title, subtitle, badge, soldOut, cta }: ShopCardProps) {
+  return (
+    <Link href={href} className="group flex flex-col gap-4">
+      <div className="relative w-full overflow-hidden" style={{ aspectRatio: "4/5" }}>
+        {imageSrc ? (
+          <Image
+            src={imageSrc}
+            alt={title}
+            fill
+            className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+          />
+        ) : (
+          <div className="w-full h-full" style={{ backgroundColor: "#e8d9be" }} />
+        )}
+        {badge && (
+          <span
+            className="absolute top-3 left-3 text-[10px] font-bold tracking-[0.2em] uppercase px-2.5 py-1.5"
+            style={{ backgroundColor: soldOut ? "#1a0a0e" : "#971B2E", color: "#fff" }}
+          >
+            {badge}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-col gap-1">
+        <h2
+          className="font-serif text-2xl leading-tight group-hover:opacity-70 transition-opacity"
+          style={{ color: "#1a0a0e" }}
+        >
+          {title}
+        </h2>
+        <p className="font-serif text-lg" style={{ color: "#971B2E" }}>
+          {subtitle}
+        </p>
+      </div>
+      <span
+        className="inline-flex w-fit text-xs font-bold tracking-widest uppercase px-5 py-3 text-white"
+        style={{ backgroundColor: soldOut ? "#c4a882" : "#971B2E" }}
+      >
+        {cta}
+      </span>
+    </Link>
+  );
+}

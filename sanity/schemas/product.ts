@@ -1,4 +1,5 @@
 import { defineField, defineType } from "sanity";
+import { CATEGORY_OPTIONS } from "./categories";
 
 export default defineType({
   name: "product",
@@ -10,6 +11,13 @@ export default defineType({
       title: "Title",
       type: "string",
       validation: (r) => r.required(),
+    }),
+    defineField({
+      name: "category",
+      title: "Category",
+      type: "string",
+      description: "Groups this item under a category tile on the Shop page. Leave blank to show it on its own.",
+      options: { list: CATEGORY_OPTIONS },
     }),
     defineField({
       name: "description",
