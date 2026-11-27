@@ -5,12 +5,41 @@ import { sanityWriteClient } from "@/lib/sanity";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
+// The server runs in UTC; pickup times are Brooklyn wall-clock times.
+const SHOP_TZ = "America/New_York";
+
+// Minutes the shop's timezone is offset from UTC at a given instant (e.g. -300 for EST).
+function shopOffsetMinutes(at: Date): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: SHOP_TZ,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(at);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return Math.round((asUtc - at.getTime()) / 60000);
+}
+
+// The instant a Brooklyn date ("YYYY-MM-DD") + time happens. Minutes may exceed 59.
+function shopTime(dateStr: string, hours: number, minutes: number): Date {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const asIfUtc = new Date(Date.UTC(y, m - 1, d, hours, minutes));
+  return new Date(asIfUtc.getTime() - shopOffsetMinutes(asIfUtc) * 60000);
+}
+
+// Flexible pickups are due by closing (5:30pm) on the coming Sunday, Brooklyn time.
 function getWeekendDeadline(): string {
-  const d = new Date();
-  const daysUntilSunday = d.getDay() === 0 ? 7 : 7 - d.getDay();
-  d.setDate(d.getDate() + daysUntilSunday);
-  d.setHours(17, 30, 0, 0);
-  return d.toISOString();
+  const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: SHOP_TZ }).format(new Date());
+  const [y, m, d] = todayStr.split("-").map(Number);
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const daysUntilSunday = weekday === 0 ? 7 : 7 - weekday;
+  const sunday = new Date(Date.UTC(y, m - 1, d + daysUntilSunday)).toISOString().slice(0, 10);
+  return shopTime(sunday, 17, 30).toISOString();
 }
 
 function formatSlot(slot: string): string {
@@ -28,7 +57,7 @@ function formatDate(dateStr: string): string {
 
 function formatDeadline(iso: string): string {
   const date = new Date(iso);
-  return date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  return date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: SHOP_TZ });
 }
 
 function buyerEmailHtml({
@@ -150,9 +179,7 @@ export async function POST(req: NextRequest) {
     let pickupDeadline: string;
     if (pickupType === "scheduled" && pickupDate && pickupSlot) {
       const [h, m] = pickupSlot.split(":").map(Number);
-      const d = new Date(`${pickupDate}T00:00:00`);
-      d.setHours(h, m + 30, 0, 0);
-      pickupDeadline = d.toISOString();
+      pickupDeadline = shopTime(pickupDate, h, m + 30).toISOString();
     } else {
       pickupDeadline = getWeekendDeadline();
     }

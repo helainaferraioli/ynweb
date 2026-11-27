@@ -45,7 +45,12 @@ function formatDate(dateStr: string): string {
 
 function formatDeadline(iso: string): string {
   const date = new Date(iso);
-  return date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  return date.toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "America/New_York",
+  });
 }
 
 export default async function ConfirmationPage({
