@@ -36,7 +36,7 @@ export async function getCategorySettings(): Promise<Record<string, CategorySett
   return Object.fromEntries(docs.map((d) => [d.category, d]));
 }
 
-const PRODUCT_FIELDS = `_id, title, price, category, photos, quantity_available, status, posted_at, _createdAt`;
+const PRODUCT_FIELDS = `_id, title, price, category, "photos": photos[defined(asset)], quantity_available, status, posted_at, _createdAt`;
 
 export async function getShopProducts(category?: string): Promise<ShopProduct[]> {
   const filter = category ? ` && category == $category` : "";

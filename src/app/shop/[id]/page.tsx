@@ -21,7 +21,7 @@ type Product = {
 async function getProduct(id: string): Promise<Product | null> {
   return sanityClient.fetch(
     `*[_type == "product" && _id == $id][0] {
-      _id, title, description, price, photos,
+      _id, title, description, price, "photos": photos[defined(asset)],
       dimensions, materials, condition,
       quantity_available, status, posted_at
     }`,
