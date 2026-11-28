@@ -1,4 +1,5 @@
 import type { StructureBuilder, StructureResolver } from "sanity/structure";
+import { CATEGORY_OPTIONS } from "./schemas/categories";
 
 const API_VERSION = "2024-01-01";
 
@@ -101,4 +102,33 @@ export const structure: StructureResolver = (S) =>
             ])
         ),
       S.documentTypeListItem("order").title("All orders"),
+      S.divider(),
+      S.listItem()
+        .id("waitlist")
+        .title("Waitlist")
+        .icon(emoji("📬"))
+        .child(
+          S.list()
+            .id("waitlist")
+            .title("Waitlist")
+            .items([
+              ...CATEGORY_OPTIONS.map(({ title, value }) =>
+                S.listItem()
+                  .id(`waitlist-${value}`)
+                  .title(title)
+                  .child(
+                    S.documentList()
+                      .id(`waitlist-${value}`)
+                      .title(`${title} waitlist`)
+                      .schemaType("waitlistSignup")
+                      .apiVersion(API_VERSION)
+                      .filter(`_type == "waitlistSignup" && category == $category`)
+                      .params({ category: value })
+                      .defaultOrdering([{ field: "signed_up_at", direction: "desc" }])
+                  )
+              ),
+              S.divider(),
+              S.documentTypeListItem("waitlistSignup").title("All signups"),
+            ])
+        ),
     ]);

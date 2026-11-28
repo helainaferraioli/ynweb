@@ -4,6 +4,7 @@ import Footer from "@/components/Footer";
 import FadeIn from "@/components/FadeIn";
 import ShopCard from "@/components/ShopCard";
 import ProductCard from "@/components/ProductCard";
+import WaitlistForm from "@/components/WaitlistForm";
 import { urlFor } from "@/lib/sanity";
 import type { SanityImageSource } from "@sanity/image-url";
 import {
@@ -86,9 +87,7 @@ function ComingSoonCard({ slug, cover }: { slug: string; cover?: SanityImageSour
           </span>
         </div>
       </div>
-      <h2 className="font-serif text-2xl leading-tight" style={{ color: "#1a0a0e" }}>
-        {CATEGORIES[slug]}
-      </h2>
+      <WaitlistForm category={slug} name={CATEGORIES[slug]} />
     </div>
   );
 }
@@ -118,6 +117,7 @@ function CategoryCard({
       badge={allSoldOut ? "Sold out" : null}
       soldOut={allSoldOut}
       cta={`Shop ${name}`}
+      inline
     />
   );
 }

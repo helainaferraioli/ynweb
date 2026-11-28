@@ -3,6 +3,7 @@ import { structureTool } from "sanity/structure";
 import product from "./sanity/schemas/product";
 import order from "./sanity/schemas/order";
 import shopCategory from "./sanity/schemas/shopCategory";
+import waitlistSignup from "./sanity/schemas/waitlistSignup";
 import { structure } from "./sanity/structure";
 import { MarkPickedUpAction } from "./sanity/actions";
 
@@ -14,7 +15,7 @@ export default defineConfig({
   basePath: "/studio",
   plugins: [structureTool({ structure })],
   schema: {
-    types: [product, shopCategory, order],
+    types: [product, shopCategory, order, waitlistSignup],
   },
   document: {
     actions: (prev, context) =>
