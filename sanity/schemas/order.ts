@@ -44,6 +44,7 @@ export default defineType({
       initialValue: "upcoming",
     }),
     defineField({ name: "picked_up_at",  title: "Picked Up At",  type: "datetime", readOnly: true, description: "Set by the “Mark picked up” button" }),
+    defineField({ name: "in_tracker",    title: "Added to Pickup Tracker sheet", type: "boolean", hidden: true, readOnly: true }),
     defineField({ name: "purchased_at",  title: "Purchased At",  type: "datetime" }),
     defineField({ name: "contacted_at",  title: "Contacted At",  type: "datetime", description: "Set when you reach out about a no-show" }),
   ],

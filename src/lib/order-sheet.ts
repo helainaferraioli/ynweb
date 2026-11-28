@@ -45,6 +45,7 @@ type Order = {
   pickup_status?: string;
   prepared?: boolean;
   picked_up_at?: string;
+  in_tracker?: boolean;
   purchased_at?: string;
   _createdAt: string;
 };
@@ -165,54 +166,131 @@ type SheetMeta = {
   protectedRanges?: { description?: string }[];
 };
 
-// Makes sure the Orders tab exists and returns its numeric id.
-async function ensureTab(token: string, spreadsheetId: string): Promise<{ tabId: number; protectedAlready: boolean }> {
+// Makes sure a tab exists and returns its numeric id.
+async function ensureTab(
+  token: string,
+  spreadsheetId: string,
+  title: string
+): Promise<{ tabId: number; protectedAlready: boolean; created: boolean }> {
   const meta = await sheets(
     token,
     `${spreadsheetId}?fields=sheets(properties(title,sheetId),protectedRanges(description))`
   );
-  const existing = (meta.sheets as SheetMeta[] | undefined)?.find((s) => s.properties.title === TAB);
+  const existing = (meta.sheets as SheetMeta[] | undefined)?.find((s) => s.properties.title === title);
   if (existing) {
     return {
       tabId: existing.properties.sheetId,
       protectedAlready: !!existing.protectedRanges?.some((p) => p.description === PROTECTION_NOTE),
+      created: false,
     };
   }
   const res = await sheets(token, `${spreadsheetId}:batchUpdate`, {
     method: "POST",
-    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: TAB } } }] }),
+    body: JSON.stringify({ requests: [{ addSheet: { properties: { title } } }] }),
   });
-  return { tabId: res.replies[0].addSheet.properties.sheetId, protectedAlready: false };
+  return { tabId: res.replies[0].addSheet.properties.sheetId, protectedAlready: false, created: true };
+}
+
+const checkboxColumn = (tabId: number, column: number) => ({
+  setDataValidation: {
+    range: { sheetId: tabId, startRowIndex: 1, startColumnIndex: column, endColumnIndex: column + 1 },
+    rule: { condition: { type: "BOOLEAN" }, showCustomUi: true },
+  },
+});
+
+const boldFrozenHeader = (tabId: number) => [
+  {
+    repeatCell: {
+      range: { sheetId: tabId, startRowIndex: 0, endRowIndex: 1 },
+      cell: { userEnteredFormat: { textFormat: { bold: true } } },
+      fields: "userEnteredFormat.textFormat.bold",
+    },
+  },
+  {
+    updateSheetProperties: {
+      properties: { sheetId: tabId, gridProperties: { frozenRowCount: 1 } },
+      fields: "gridProperties.frozenRowCount",
+    },
+  },
+];
+
+// ── Pickup Tracker tab ───────────────────────────────────────────────────────
+// Hers to edit. The sync only ever appends rows for orders it hasn't added
+// before (tracked by order.in_tracker in Sanity, plus the Order ID column as a
+// backstop); it never edits, sorts or deletes her rows.
+
+const TRACKER_TAB = "Pickup Tracker";
+const TRACKER_HEADERS = [
+  "Purchased",
+  "Buyer",
+  "Phone",
+  "Item",
+  "Pickup time",
+  "Packed?",
+  "Picked up?",
+  "Notes",
+  "Order ID",
+];
+const TRACKER_ID_COLUMN = "I"; // must match "Order ID" position above
+
+async function syncTrackerTab(token: string, spreadsheetId: string, orders: Order[]) {
+  const { tabId, created } = await ensureTab(token, spreadsheetId, TRACKER_TAB);
+
+  const existing = await sheets(
+    token,
+    `${spreadsheetId}/values/${encodeURIComponent(`${TRACKER_TAB}!${TRACKER_ID_COLUMN}:${TRACKER_ID_COLUMN}`)}`
+  );
+  const seen = new Set<string>(((existing.values ?? []) as string[][]).map((r) => r[0]).filter(Boolean));
+  const hasHeader = seen.has("Order ID");
+
+  // Oldest first, so new orders land at the bottom in purchase order.
+  // Skip anything already added once (even if its row was later deleted).
+  const toAdd = [...orders].reverse().filter((o) => !o.in_tracker && !seen.has(o._id));
+  const newRows = toAdd.map((o) => [
+      fmtDateTime(o.purchased_at ?? o._createdAt),
+      o.buyer_name ?? "",
+      o.buyer_phone ?? "",
+      `${o.product_title ?? ""}${(o.quantity ?? 1) > 1 ? ` ×${o.quantity}` : ""}`,
+      pickupTime(o),
+      false,
+      false,
+      "",
+      o._id,
+    ]);
+
+  const rows = hasHeader ? newRows : [TRACKER_HEADERS, ...newRows];
+  if (rows.length > 0) {
+    await sheets(
+      token,
+      `${spreadsheetId}/values/${encodeURIComponent(`${TRACKER_TAB}!A1`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      { method: "POST", body: JSON.stringify({ values: rows }) }
+    );
+  }
+
+  // Remember which orders the tracker has, so deleted or moved rows never come back
+  const unmarked = orders.filter((o) => !o.in_tracker);
+  if (unmarked.length > 0) {
+    const tx = sanityWriteClient.transaction();
+    for (const o of unmarked) tx.patch(o._id, (p) => p.set({ in_tracker: true }));
+    await tx.commit();
+  }
+
+  const requests: object[] = [
+    checkboxColumn(tabId, TRACKER_HEADERS.indexOf("Packed?")),
+    checkboxColumn(tabId, TRACKER_HEADERS.indexOf("Picked up?")),
+  ];
+  if (created) requests.push(...boldFrozenHeader(tabId));
+  await sheets(token, `${spreadsheetId}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({ requests }),
+  });
+
+  return newRows.length;
 }
 
 // Checkbox column, bold frozen header, and (once) a warn-before-editing protection.
 async function formatTab(token: string, spreadsheetId: string, tabId: number, protectedAlready: boolean) {
-  const requests: object[] = [
-    {
-      setDataValidation: {
-        range: {
-          sheetId: tabId,
-          startRowIndex: 1,
-          startColumnIndex: PREPARED_COLUMN,
-          endColumnIndex: PREPARED_COLUMN + 1,
-        },
-        rule: { condition: { type: "BOOLEAN" }, showCustomUi: true },
-      },
-    },
-    {
-      repeatCell: {
-        range: { sheetId: tabId, startRowIndex: 0, endRowIndex: 1 },
-        cell: { userEnteredFormat: { textFormat: { bold: true } } },
-        fields: "userEnteredFormat.textFormat.bold",
-      },
-    },
-    {
-      updateSheetProperties: {
-        properties: { sheetId: tabId, gridProperties: { frozenRowCount: 1 } },
-        fields: "gridProperties.frozenRowCount",
-      },
-    },
-  ];
+  const requests: object[] = [checkboxColumn(tabId, PREPARED_COLUMN), ...boldFrozenHeader(tabId)];
   if (!protectedAlready) {
     requests.push({
       addProtectedRange: {
@@ -226,7 +304,9 @@ async function formatTab(token: string, spreadsheetId: string, tabId: number, pr
   });
 }
 
-export async function syncOrdersToSheet(): Promise<{ skipped: true } | { rows: number }> {
+export async function syncOrdersToSheet(): Promise<
+  { skipped: true } | { rows: number; newTrackerRows: number }
+> {
   const cfg = config();
   if (!cfg) return { skipped: true };
 
@@ -234,12 +314,12 @@ export async function syncOrdersToSheet(): Promise<{ skipped: true } | { rows: n
     `*[_type == "order" && !(_id in path("drafts.**"))] | order(coalesce(purchased_at, _createdAt) desc) {
       _id, product_title, quantity, price_paid, buyer_name, buyer_email, buyer_phone,
       payment_status, pickup_type, pickup_date, pickup_slot, pickup_deadline,
-      pickup_status, prepared, picked_up_at, purchased_at, _createdAt
+      pickup_status, prepared, picked_up_at, in_tracker, purchased_at, _createdAt
     }`
   );
 
   const token = await getAccessToken(cfg.email, cfg.key);
-  const { tabId, protectedAlready } = await ensureTab(token, cfg.sheetId);
+  const { tabId, protectedAlready } = await ensureTab(token, cfg.sheetId, TAB);
   const range = encodeURIComponent(`${TAB}!A:Z`);
   await sheets(token, `${cfg.sheetId}/values/${range}:clear`, { method: "POST", body: "{}" });
   await sheets(token, `${cfg.sheetId}/values/${encodeURIComponent(`${TAB}!A1`)}?valueInputOption=RAW`, {
@@ -248,5 +328,7 @@ export async function syncOrdersToSheet(): Promise<{ skipped: true } | { rows: n
   });
   await formatTab(token, cfg.sheetId, tabId, protectedAlready);
 
-  return { rows: orders.length };
+  const newTrackerRows = await syncTrackerTab(token, cfg.sheetId, orders);
+
+  return { rows: orders.length, newTrackerRows };
 }
