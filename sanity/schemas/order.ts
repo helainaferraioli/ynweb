@@ -30,6 +30,13 @@ export default defineType({
     defineField({ name: "pickup_slot",     title: "Pickup Slot",     type: "string", description: 'e.g. "10:00" or "14:30"' }),
     defineField({ name: "pickup_deadline", title: "Pickup Deadline", type: "datetime" }),
     defineField({
+      name: "prepared",
+      title: "Order Prepared?",
+      type: "boolean",
+      description: "Tick once the item is pulled, bagged and ready at the counter.",
+      initialValue: false,
+    }),
+    defineField({
       name: "pickup_status",
       title: "Pickup Status",
       type: "string",
@@ -46,12 +53,13 @@ export default defineType({
       product: "product_title",
       quantity: "quantity",
       status: "pickup_status",
+      prepared: "prepared",
       type: "pickup_type",
       date: "pickup_date",
       slot: "pickup_slot",
       deadline: "pickup_deadline",
     },
-    prepare({ buyer, product, quantity, status, type, date, slot, deadline }) {
+    prepare({ buyer, product, quantity, status, prepared, type, date, slot, deadline }) {
       const tz = { timeZone: "America/New_York" } as const;
       let when = "";
       if (type === "scheduled" && date && slot) {
@@ -64,7 +72,9 @@ export default defineType({
       } else if (deadline) {
         when = `Anytime thru ${new Date(deadline).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...tz })}`;
       }
-      const badge = status === "picked_up" ? "✅" : status === "forfeited" ? "❌" : "🛍️";
+      // 🛍️ to prepare · 📦 prepared, waiting · ✅ picked up · ❌ forfeited
+      const badge =
+        status === "picked_up" ? "✅" : status === "forfeited" ? "❌" : prepared ? "📦" : "🛍️";
       const item = `${product ?? "Unknown product"}${quantity > 1 ? ` ×${quantity}` : ""}`;
       return {
         title: `${badge} ${buyer || "Unknown buyer"}`,

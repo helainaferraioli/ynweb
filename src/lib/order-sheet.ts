@@ -22,7 +22,8 @@ const HEADERS = [
   "Phone",
   "Pickup type",
   "Pickup time",
-  "Pickup status",
+  "Order prepared?",
+  "Order status",
   "Picked up at",
   "Payment",
   "Order ID",
@@ -42,6 +43,7 @@ type Order = {
   pickup_slot?: string;
   pickup_deadline?: string;
   pickup_status?: string;
+  prepared?: boolean;
   picked_up_at?: string;
   purchased_at?: string;
   _createdAt: string;
@@ -129,7 +131,7 @@ function pickupTime(o: Order) {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  upcoming: "Upcoming",
+  upcoming: "Not picked up",
   picked_up: "Picked up",
   forfeited: "Forfeited",
   scheduled: "Scheduled",
@@ -147,6 +149,7 @@ function toRow(o: Order) {
     o.buyer_phone ?? "",
     STATUS_LABELS[o.pickup_type ?? ""] ?? o.pickup_type ?? "",
     pickupTime(o),
+    o.prepared === true,
     STATUS_LABELS[o.pickup_status ?? ""] ?? o.pickup_status ?? "",
     fmtDateTime(o.picked_up_at),
     o.payment_status ?? "",
@@ -154,15 +157,73 @@ function toRow(o: Order) {
   ];
 }
 
-async function ensureTab(token: string, sheetId: string) {
-  const meta = await sheets(token, `${sheetId}?fields=sheets.properties.title`);
-  const exists = meta.sheets?.some((s: { properties: { title: string } }) => s.properties.title === TAB);
-  if (!exists) {
-    await sheets(token, `${sheetId}:batchUpdate`, {
-      method: "POST",
-      body: JSON.stringify({ requests: [{ addSheet: { properties: { title: TAB } } }] }),
+const PROTECTION_NOTE = "Synced from the Studio — edits here get overwritten";
+const PREPARED_COLUMN = HEADERS.indexOf("Order prepared?");
+
+type SheetMeta = {
+  properties: { title: string; sheetId: number };
+  protectedRanges?: { description?: string }[];
+};
+
+// Makes sure the Orders tab exists and returns its numeric id.
+async function ensureTab(token: string, spreadsheetId: string): Promise<{ tabId: number; protectedAlready: boolean }> {
+  const meta = await sheets(
+    token,
+    `${spreadsheetId}?fields=sheets(properties(title,sheetId),protectedRanges(description))`
+  );
+  const existing = (meta.sheets as SheetMeta[] | undefined)?.find((s) => s.properties.title === TAB);
+  if (existing) {
+    return {
+      tabId: existing.properties.sheetId,
+      protectedAlready: !!existing.protectedRanges?.some((p) => p.description === PROTECTION_NOTE),
+    };
+  }
+  const res = await sheets(token, `${spreadsheetId}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: TAB } } }] }),
+  });
+  return { tabId: res.replies[0].addSheet.properties.sheetId, protectedAlready: false };
+}
+
+// Checkbox column, bold frozen header, and (once) a warn-before-editing protection.
+async function formatTab(token: string, spreadsheetId: string, tabId: number, protectedAlready: boolean) {
+  const requests: object[] = [
+    {
+      setDataValidation: {
+        range: {
+          sheetId: tabId,
+          startRowIndex: 1,
+          startColumnIndex: PREPARED_COLUMN,
+          endColumnIndex: PREPARED_COLUMN + 1,
+        },
+        rule: { condition: { type: "BOOLEAN" }, showCustomUi: true },
+      },
+    },
+    {
+      repeatCell: {
+        range: { sheetId: tabId, startRowIndex: 0, endRowIndex: 1 },
+        cell: { userEnteredFormat: { textFormat: { bold: true } } },
+        fields: "userEnteredFormat.textFormat.bold",
+      },
+    },
+    {
+      updateSheetProperties: {
+        properties: { sheetId: tabId, gridProperties: { frozenRowCount: 1 } },
+        fields: "gridProperties.frozenRowCount",
+      },
+    },
+  ];
+  if (!protectedAlready) {
+    requests.push({
+      addProtectedRange: {
+        protectedRange: { range: { sheetId: tabId }, description: PROTECTION_NOTE, warningOnly: true },
+      },
     });
   }
+  await sheets(token, `${spreadsheetId}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({ requests }),
+  });
 }
 
 export async function syncOrdersToSheet(): Promise<{ skipped: true } | { rows: number }> {
@@ -173,18 +234,19 @@ export async function syncOrdersToSheet(): Promise<{ skipped: true } | { rows: n
     `*[_type == "order" && !(_id in path("drafts.**"))] | order(coalesce(purchased_at, _createdAt) desc) {
       _id, product_title, quantity, price_paid, buyer_name, buyer_email, buyer_phone,
       payment_status, pickup_type, pickup_date, pickup_slot, pickup_deadline,
-      pickup_status, picked_up_at, purchased_at, _createdAt
+      pickup_status, prepared, picked_up_at, purchased_at, _createdAt
     }`
   );
 
   const token = await getAccessToken(cfg.email, cfg.key);
-  await ensureTab(token, cfg.sheetId);
+  const { tabId, protectedAlready } = await ensureTab(token, cfg.sheetId);
   const range = encodeURIComponent(`${TAB}!A:Z`);
   await sheets(token, `${cfg.sheetId}/values/${range}:clear`, { method: "POST", body: "{}" });
   await sheets(token, `${cfg.sheetId}/values/${encodeURIComponent(`${TAB}!A1`)}?valueInputOption=RAW`, {
     method: "PUT",
     body: JSON.stringify({ values: [HEADERS, ...orders.map(toRow)] }),
   });
+  await formatTab(token, cfg.sheetId, tabId, protectedAlready);
 
   return { rows: orders.length };
 }

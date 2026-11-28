@@ -57,6 +57,13 @@ export const structure: StructureResolver = (S) =>
             .title("Pickups")
             .items([
               orderView(S, {
+                id: "pickups-to-prepare",
+                title: "To prepare",
+                icon: "🛍️",
+                filter: `${OPEN} && prepared != true`,
+                ordering: [{ field: "pickup_deadline", direction: "asc" }],
+              }),
+              orderView(S, {
                 id: "pickups-today",
                 title: "Today's pickups",
                 icon: "📅",

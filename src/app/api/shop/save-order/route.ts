@@ -201,6 +201,7 @@ export async function POST(req: NextRequest) {
       pickup_slot: pickupSlot ?? null,
       pickup_deadline: pickupDeadline,
       pickup_status: "upcoming",
+      prepared: false,
       purchased_at: new Date().toISOString(),
       contacted_at: null,
     });

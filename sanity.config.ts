@@ -5,7 +5,7 @@ import order from "./sanity/schemas/order";
 import shopCategory from "./sanity/schemas/shopCategory";
 import waitlistSignup from "./sanity/schemas/waitlistSignup";
 import { structure } from "./sanity/structure";
-import { MarkPickedUpAction } from "./sanity/actions";
+import { MarkPickedUpAction, MarkPreparedAction } from "./sanity/actions";
 
 export default defineConfig({
   name: "yesterdays-news",
@@ -19,6 +19,8 @@ export default defineConfig({
   },
   document: {
     actions: (prev, context) =>
-      context.schemaType === "order" ? [MarkPickedUpAction, ...prev] : prev,
+      context.schemaType === "order"
+        ? [MarkPickedUpAction, MarkPreparedAction, ...prev]
+        : prev,
   },
 });
