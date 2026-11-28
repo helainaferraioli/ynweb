@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { stripe } from "@/lib/stripe";
 import { sanityWriteClient } from "@/lib/sanity";
+import { syncOrdersToSheet } from "@/lib/order-sheet";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -250,6 +251,13 @@ export async function POST(req: NextRequest) {
         console.log(`[save-order] Email ${i} sent:`, result.value);
       }
     });
+
+    // Add the new order to the Google Sheet — never block the buyer on this
+    try {
+      console.log("[save-order] Sheet sync:", await syncOrdersToSheet());
+    } catch (err) {
+      console.error("[save-order] Sheet sync failed:", err);
+    }
 
     return NextResponse.json({ orderId: doc._id });
   } catch (err) {
