@@ -59,7 +59,13 @@ function buildEntries(
 
   for (const slug of comingSoon) entries.push({ kind: "comingSoon", slug });
 
-  return entries;
+  // Category tiles lead, in the order listed in sanity/schemas/categories.ts
+  // (Caps, Totes, T-Shirts); single items keep their newest-first order after them.
+  const categoryOrder = Object.keys(CATEGORIES);
+  const tiles = [...categoryEntries.values()].sort(
+    (a, b) => categoryOrder.indexOf(a.slug) - categoryOrder.indexOf(b.slug)
+  );
+  return [...tiles, ...entries.filter((e) => e.kind !== "category")];
 }
 
 function ComingSoonCard({ slug, cover }: { slug: string; cover?: SanityImageSource }) {
